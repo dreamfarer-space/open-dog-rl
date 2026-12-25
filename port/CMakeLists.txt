@@ -1,0 +1,23 @@
+cmake_minimum_required(VERSION 3.16)
+project(d1_s100)
+set(CMAKE_CXX_STANDARD 17)
+find_package(ament_cmake REQUIRED)
+find_package(rclcpp REQUIRED)
+find_package(geometry_msgs REQUIRED)
+find_package(yaml-cpp REQUIRED)
+find_package(TBB REQUIRED)
+find_package(Python3 COMPONENTS Development REQUIRED)
+set(ROOT "${CMAKE_CURRENT_SOURCE_DIR}/../upstream/rl_sar")
+set(ORT "${ROOT}/library/inference_runtime/onnxruntime")
+set(D1 "${ROOT}/src/rl_sar")
+set(SDK "${D1}/library/core")
+set(B "${ROOT}/build/rl_sar")
+add_executable(d1_s100 main.cpp hardware.cpp can_tx.cpp motor_session.cpp "${CMAKE_CURRENT_BINARY_DIR}/s100_sdk.cpp")
+target_compile_options(d1_s100 PRIVATE -Wall -O2)
+target_compile_definitions(d1_s100 PRIVATE POLICY_DIR="${ROOT}/policy" USE_ONNX USE_ROS2)
+target_include_directories(d1_s100 PRIVATE "${CMAKE_CURRENT_BINARY_DIR}" "${CMAKE_CURRENT_SOURCE_DIR}/../board"
+    "${ORT}/include" "${D1}/library/thirdparty/joystick" "${D1}/include" "${D1}/fsm_robot" "${SDK}/fsm" "${SDK}/inference_runtime"
+    "${SDK}/vector_math" "${SDK}/motion_loader" "${SDK}/logger" "${SDK}/observation_buffer" "${SDK}/rl_sdk")
+target_link_libraries(d1_s100 "${B}/libjoystick.a" "${B}/libmotion_loader.a" "${B}/libobservation_buffer.a"
+  "${B}/libinference_runtime.a" "${ORT}/lib/libonnxruntime.so" yaml-cpp TBB::tbb Python3::Python)
+ament_target_dependencies(d1_s100 rclcpp geometry_msgs)

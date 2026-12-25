@@ -1,0 +1,5 @@
+adapter-build/
+logs/
+backups/
+__pycache__/
+*.pyc
