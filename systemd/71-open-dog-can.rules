@@ -1,0 +1,4 @@
+# 达妙 gs_usb USB-CAN 适配器热插拔时自动配置 SocketCAN 接口（CAN FD 1M/5M）。
+# 脚本幂等，重复触发无副作用。
+SUBSYSTEM=="net", KERNEL=="can*", ATTRS{idVendor}=="1d50", ATTRS{idProduct}=="606f", \
+  RUN+="/usr/local/bin/open-dog-can-setup"

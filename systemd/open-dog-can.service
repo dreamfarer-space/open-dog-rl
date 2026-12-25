@@ -1,0 +1,14 @@
+[Unit]
+Description=OpenDog SocketCAN interfaces (CAN FD 1M/5M)
+DefaultDependencies=no
+After=systemd-udevd.service
+Before=open-dog-monitor@sunrise.service
+Wants=systemd-udevd.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/bin/open-dog-can-setup
+
+[Install]
+WantedBy=multi-user.target

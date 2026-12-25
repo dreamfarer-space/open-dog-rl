@@ -24,7 +24,7 @@ bash build_port.sh   # 校验上游 → 生成适配代码 → 构建 adapter-bu
 bash run.sh live     # 等手柄按 A 才使能；LB+X 回被动（本次会话结束，重新等 A）
 ```
 
-依赖：ROS 2 Humble、colcon、CMake、yaml-cpp、TBB、Python 3 开发头；ONNX Runtime 用上游包里的 aarch64 版本。板端开机自启用 systemd 单元 `d1-control.service` 跑 `live`（单元文件不在仓库里）。
+依赖：ROS 2 Humble、colcon、CMake、yaml-cpp、TBB、Python 3 开发头；ONNX Runtime 用上游包里的 aarch64 版本。`can0` / `can1` 需已拉起（见 `systemd/`）；板端开机自启用 systemd 单元 `d1-control.service` 跑 `live`（单元文件不在仓库里）。
 
 ## 根目录
 
@@ -54,6 +54,27 @@ bash run.sh live     # 等手柄按 A 才使能；LB+X 回被动（本次会话�
 
 反馈帧与 IMU 解码：`decode_feedback()`（16 位位置、12 位速度、12 位力矩、状态位、两路温度）、`effort_payload()` / `command_payload()` / `query_payload()`（控制帧与查询帧）、`ImuDecoder`（3×19 字节包 + CRC）。`port/hardware.cpp` 和 `port/motor_session.cpp` 依赖它。
 
+## `systemd/`：CAN 接口拉起（来自 open-dog-ros2）
+
+`port/hardware.cpp` 只按名字打开 `can0` / `can1`，不配速率、不拉接口；两个接口由下面三个文件拉起（can0 前腿、can1 后腿）。
+
+| 文件 | 作用 |
+|---|---|
+| `open-dog-can.service` | 开机 oneshot 单元，`ExecStart=/usr/local/bin/open-dog-can-setup`，`Before=open-dog-monitor@sunrise.service` |
+| `open-dog-can-setup` | 找 USB VID:PID `1d50:606f` 的 gs_usb 适配器（最多等 20 s），逐个 `ip link set type can bitrate 1000000 dbitrate 5000000 fd on sample-point 0.75 dsample-point 0.875 restart-ms 0` 再 up。幂等、只碰 gs_usb 接口、不发任何 CAN 帧；速率、采样点、等待时间可用 `OPEN_DOG_CAN_*` 环境变量覆盖 |
+| `71-open-dog-can.rules` | udev 规则：gs_usb 适配器热插拔时自动再跑一遍 `open-dog-can-setup` |
+
+安装（已装好并启用该服务的板子可跳过）：
+
+```bash
+sudo install -m 755 systemd/open-dog-can-setup /usr/local/bin/open-dog-can-setup
+sudo install -m 644 systemd/open-dog-can.service /etc/systemd/system/open-dog-can.service
+sudo install -m 644 systemd/71-open-dog-can.rules /etc/udev/rules.d/71-open-dog-can.rules
+sudo udevadm control --reload-rules
+sudo systemctl daemon-reload
+sudo systemctl enable --now open-dog-can.service
+```
+
 ## `upstream/rl_sar/`：D1 上游
 
 | 路径 | 作用 |
@@ -81,7 +102,8 @@ bash run.sh live     # 等手柄按 A 才使能；LB+X 回被动（本次会话�
 - `upstream/`：D1 上游 NavBotHub/D1_rl_sar，固定在 commit `88fcf68e1319ab6b09863e09921ead683e490ad6`，原样未改。
 - `port/`：本工程自研的 S100 适配层。
 - `board/protocol.hpp`：来自 open-dog-ros2 的 `open_dog_hardware` 包。
+- `systemd/`：来自 open-dog-ros2 的 `tools/systemd/`（CAN 接口拉起），原样未改。
 
 ## 许可证
 
-上游为 Apache-2.0（`upstream/rl_sar/LICENSE`），请保留许可证和版权头；`board/` 所在包声明 BSD-3-Clause；`port/` 待定。
+上游为 Apache-2.0（`upstream/rl_sar/LICENSE`），请保留许可证和版权头；`board/` 所在包声明 BSD-3-Clause；`systemd/` 三个文件在 open-dog-ros2 里没有版权/许可证头，该工程的许可证见其根目录的 `OCS2-LICENSE.txt`、`QUADRUPED-CONTROL-LICENSE.txt`、`LEGGED-CONTROL-LICENSE.txt`；`port/` 待定。

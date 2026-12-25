@@ -1,0 +1,57 @@
+#!/usr/bin/env bash
+# open-dog-can-setup
+# 把达妙 gs_usb USB-CAN 适配器（VID 1d50:606f）对应的 SocketCAN 接口配成
+# CAN FD：仲裁 1 Mbps / 数据 5 Mbps，采样点 75% / 87.5%，并拉起接口。
+#
+# 幂等：可重复执行；只处理 gs_usb 适配器，不动其它 CAN 接口。
+# 不发送任何 CAN 帧——只做接口配置。
+set -euo pipefail
+
+BITRATE=${OPEN_DOG_CAN_BITRATE:-1000000}
+DBITRATE=${OPEN_DOG_CAN_DBITRATE:-5000000}
+SAMPLE=${OPEN_DOG_CAN_SAMPLE:-0.75}
+DSAMPLE=${OPEN_DOG_CAN_DSAMPLE:-0.875}
+VID=1d50
+PID=606f
+WAIT_SECONDS=${OPEN_DOG_CAN_WAIT:-20}
+
+find_targets() {
+  for path in /sys/class/net/can*; do
+    [ -e "$path" ] || continue
+    iface=$(basename "$path")
+    device=$(readlink -f "$path/device" 2>/dev/null || true)
+    [ -n "$device" ] || continue
+    usbdev=$(dirname "$device")
+    vendor=$(cat "$usbdev/idVendor" 2>/dev/null || true)
+    product=$(cat "$usbdev/idProduct" 2>/dev/null || true)
+    if [ "$vendor" = "$VID" ] && [ "$product" = "$PID" ]; then
+      echo "$iface $usbdev"
+    fi
+  done
+}
+
+# 适配器可能比本服务晚枚举：等待一段时间
+deadline=$((SECONDS + WAIT_SECONDS))
+targets=$(find_targets || true)
+while [ -z "$targets" ] && [ "$SECONDS" -lt "$deadline" ]; do
+  sleep 1
+  targets=$(find_targets || true)
+done
+
+if [ -z "$targets" ]; then
+  echo "open-dog-can-setup: no gs_usb CAN adapter found within ${WAIT_SECONDS}s" >&2
+  exit 0
+fi
+
+count=0
+while read -r iface usbdev; do
+  [ -n "$iface" ] || continue
+  ip link set "$iface" down 2>/dev/null || true
+  ip link set "$iface" type can bitrate "$BITRATE" dbitrate "$DBITRATE" fd on \
+    sample-point "$SAMPLE" dsample-point "$DSAMPLE" restart-ms 0
+  ip link set "$iface" up
+  echo "open-dog-can-setup: $iface ($usbdev) bitrate=$BITRATE dbitrate=$DBITRATE fd=on sp=$SAMPLE dsp=$DSAMPLE"
+  count=$((count + 1))
+done <<< "$targets"
+
+echo "open-dog-can-setup: configured $count interface(s)"
